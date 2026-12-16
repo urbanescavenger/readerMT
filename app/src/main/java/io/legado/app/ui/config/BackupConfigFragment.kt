@@ -78,11 +78,11 @@ class BackupConfigFragment : PreferenceFragment(),
         result.uri?.let { uri ->
             if (uri.isContentScheme()) {
                 AppConfig.backupPath = uri.toString()
-                backup(uri.toString())
+                localBackup(uri.toString())
             } else {
                 uri.path?.let { path ->
                     AppConfig.backupPath = path
-                    backup(path)
+                    localBackup(path)
                 }
             }
         }
@@ -234,7 +234,9 @@ class BackupConfigFragment : PreferenceFragment(),
         when (preference.key) {
             PreferKey.backupPath -> selectBackupPath.launch()
             PreferKey.restoreIgnore -> backupIgnore()
-            "web_dav_backup" -> backup()
+            "local_backup" -> localBackup()
+            "local_restore" -> restoreFromLocal()
+            "web_dav_backup" -> webDavBackup()
             "web_dav_restore" -> restore()
             "import_old" -> restoreOld.launch()
             "upload_log" -> uploadLog()
@@ -293,7 +295,10 @@ class BackupConfigFragment : PreferenceFragment(),
     }
 
 
-    fun backup() {
+    /**
+     * 本地备份:只写本地备份路径,不上传 WebDAV。
+     */
+    fun localBackup() {
         val backupPath = AppConfig.backupPath
         if (backupPath.isNullOrEmpty()) {
             backupDir.launch()
@@ -304,7 +309,7 @@ class BackupConfigFragment : PreferenceFragment(),
                         FileDoc.fromDir(backupPath).checkWrite()
                     }
                     if (canWrite) {
-                        backup(backupPath)
+                        localBackup(backupPath)
                     } else {
                         backupDir.launch()
                     }
@@ -315,8 +320,27 @@ class BackupConfigFragment : PreferenceFragment(),
         }
     }
 
-    private fun backup(backupPath: String) {
-        waitDialog.setText("备份中…")
+    private fun localBackup(backupPath: String) {
+        runBackup("备份中…") {
+            Backup.localBackupLocked(requireContext(), backupPath)
+        }
+    }
+
+    /**
+     * WebDAV 备份:只打包上传到 WebDAV,不写本地备份文件。
+     */
+    private fun webDavBackup() {
+        if (!AppWebDav.isOk) {
+            appCtx.toastOnUi("WebDAV 未配置")
+            return
+        }
+        runBackup("备份到 WebDAV…") {
+            Backup.webDavBackupLocked(requireContext())
+        }
+    }
+
+    private fun runBackup(text: String, block: suspend () -> Unit) {
+        waitDialog.setText(text)
         waitDialog.setOnCancelListener {
             backupJob?.cancel()
         }
@@ -324,7 +348,7 @@ class BackupConfigFragment : PreferenceFragment(),
         backupJob?.cancel()
         backupJob = lifecycleScope.launch {
             try {
-                Backup.backupLocked(requireContext(), backupPath)
+                block()
                 appCtx.toastOnUi(R.string.backup_success)
             } catch (e: Throwable) {
                 ensureActive()
@@ -347,7 +371,7 @@ class BackupConfigFragment : PreferenceFragment(),
             .addPermissions(*Permissions.Group.STORAGE)
             .rationale(R.string.tip_perm_request_storage)
             .onGranted {
-                backup(path)
+                localBackup(path)
             }
             .request()
     }

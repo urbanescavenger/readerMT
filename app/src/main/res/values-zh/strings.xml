@@ -755,6 +755,14 @@
     <string name="sort_by_url">地址排序</string>
     <string name="backup_summary">本地和 WebDav 一起备份</string>
     <string name="restore_summary">优先从 WebDav 恢复，长按从本地恢复</string>
+    <string name="local_backup">本地备份</string>
+    <string name="local_backup_summary">备份到本地备份路径（不上传 WebDAV）</string>
+    <string name="local_restore">从本地恢复</string>
+    <string name="local_restore_summary">选择本地 zip 备份文件恢复</string>
+    <string name="web_dav_backup">WebDAV 备份</string>
+    <string name="web_dav_backup_summary">打包并上传到 WebDAV（不写本地备份文件）</string>
+    <string name="web_dav_restore">从 WebDAV 恢复</string>
+    <string name="web_dav_restore_summary">选择 WebDAV 上的备份文件恢复</string>
     <string name="import_old_summary">选择旧版备份文件夹</string>
     <string name="enabled">已启用</string>
     <string name="disabled">已禁用</string>

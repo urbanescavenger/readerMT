@@ -124,6 +124,7 @@ object Backup {
         }
     }
 
+    /** 本地备份 + WebDAV 上传(旧的一键行为,自动备份仍走这里) */
     suspend fun backupLocked(context: Context, path: String?) {
         mutex.withLock {
             withContext(IO) {
@@ -132,7 +133,30 @@ object Backup {
         }
     }
 
-    private suspend fun backup(context: Context, path: String?) {
+    /** 仅本地备份(不碰 WebDAV) */
+    suspend fun localBackupLocked(context: Context, path: String?) {
+        mutex.withLock {
+            withContext(IO) {
+                backup(context, path, local = true, webDav = false)
+            }
+        }
+    }
+
+    /** 仅上传到 WebDAV(不写本地备份文件) */
+    suspend fun webDavBackupLocked(context: Context) {
+        mutex.withLock {
+            withContext(IO) {
+                backup(context, null, local = false, webDav = true)
+            }
+        }
+    }
+
+    private suspend fun backup(
+        context: Context,
+        path: String?,
+        local: Boolean = true,
+        webDav: Boolean = true
+    ) {
         LogUtils.d(TAG, "开始备份 path:$path")
         LocalConfig.lastBackup = System.currentTimeMillis()
         val aes = BackupAES()
@@ -232,23 +256,27 @@ object Backup {
             zipFileName
         }
         if (ZipUtils.zipFiles(paths, zipFilePath)) {
-            when {
-                path.isNullOrBlank() -> {
-                    copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
-                }
+            if (local) {
+                when {
+                    path.isNullOrBlank() -> {
+                        copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
+                    }
 
-                path.isContentScheme() -> {
-                    copyBackup(context, path.toUri(), backupFileName)
-                }
+                    path.isContentScheme() -> {
+                        copyBackup(context, path.toUri(), backupFileName)
+                    }
 
-                else -> {
-                    copyBackup(File(path), backupFileName)
+                    else -> {
+                        copyBackup(File(path), backupFileName)
+                    }
                 }
             }
-            try {
-                AppWebDav.backUpWebDav(zipFileName)
-            } catch (e: Exception) {
-                AndroidAppLog.put("上传备份至webdav失败\n$e", e)
+            if (webDav) {
+                try {
+                    AppWebDav.backUpWebDav(zipFileName)
+                } catch (e: Exception) {
+                    AndroidAppLog.put("上传备份至webdav失败\n$e", e)
+                }
             }
         }
         FileUtils.delete(backupPath)
