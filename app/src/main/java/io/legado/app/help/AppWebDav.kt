@@ -43,6 +43,7 @@ object AppWebDav {
     private val bookProgressUrl get() = "${rootWebDavUrl}bookProgress/"
     private val exportsWebDavUrl get() = "${rootWebDavUrl}books/"
     private val bgWebDavUrl get() = "${rootWebDavUrl}background/"
+    private val logsWebDavUrl get() = "${rootWebDavUrl}logs/"
 
     var authorization: Authorization? = null
         private set
@@ -167,6 +168,18 @@ object AppWebDav {
             val putUrl = "$rootWebDavUrl$fileName"
             WebDav(putUrl, it).upload(Backup.zipFilePath)
         }
+    }
+
+    /**
+     * 上传日志压缩包到 WebDAV 备份目录下的 logs/ 子目录。
+     */
+    @Throws(Exception::class)
+    suspend fun uploadLog(file: File, fileName: String) {
+        val auth = authorization ?: throw NoStackTraceException("WebDAV 未配置")
+        if (!NetworkUtils.isAvailable()) throw NoStackTraceException("网络未连接")
+        WebDav(rootWebDavUrl, auth).makeAsDir()
+        WebDav(logsWebDavUrl, auth).makeAsDir()
+        WebDav(logsWebDavUrl + fileName, auth).upload(file)
     }
 
     /**

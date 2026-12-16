@@ -25,6 +25,7 @@ import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.BackupConfig
 import io.legado.app.help.storage.ImportOldData
+import io.legado.app.help.storage.LogExport
 import io.legado.app.help.storage.Restore
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
@@ -236,8 +237,42 @@ class BackupConfigFragment : PreferenceFragment(),
             "web_dav_backup" -> backup()
             "web_dav_restore" -> restore()
             "import_old" -> restoreOld.launch()
+            "upload_log" -> uploadLog()
         }
         return super.onPreferenceTreeClick(preference)
+    }
+
+    /**
+     * 打包应用日志并上传到 WebDAV 备份目录下的 logs/ 子目录。
+     */
+    private fun uploadLog() {
+        waitDialog.setText("正在打包上传日志…")
+        waitDialog.show()
+        lifecycleScope.launch {
+            try {
+                val zipFile = withContext(IO) { LogExport.createLogZip() }
+                try {
+                    AppWebDav.uploadLog(zipFile, zipFile.name)
+                } finally {
+                    zipFile.delete()
+                }
+                appCtx.toastOnUi(
+                    appCtx.getString(R.string.upload_log_success, zipFile.name)
+                )
+            } catch (e: Throwable) {
+                ensureActive()
+                AndroidAppLog.put("上传日志失败\n${e.localizedMessage}", e)
+                appCtx.toastOnUi(
+                    appCtx.getString(
+                        R.string.upload_log_failed,
+                        e.localizedMessage ?: e.javaClass.simpleName
+                    )
+                )
+            } finally {
+                ensureActive()
+                waitDialog.dismiss()
+            }
+        }
     }
 
     /**

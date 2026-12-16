@@ -122,12 +122,13 @@ jobs:
 
       - name: Build debug APK
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace -PreaderMtBuildNumber=${{ github.run_number }}
 
       - name: Build release APK (signed)
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
           ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+            -PreaderMtVersionName="${{ github.ref_name }}" \
             -PRELEASE_STORE_FILE="$KEYSTORE_PATH" \
             -PRELEASE_KEY_ALIAS="$KEY_ALIAS" \
             -PRELEASE_STORE_PASSWORD="$STORE_PASSWORD" \
@@ -170,7 +171,8 @@ jobs:
                   return None
               major, minor, patch, label, index = m.groups()
               label_order = {'alpha': 1, 'beta': 2, 'rc': 3}.get((label or '').lower(), 0)
-              return int(major) * 1000000 + int(minor) * 10000 + int(patch) * 1000 + label_order * 100 + int(index or 0)
+              # 与 app/build.gradle 及 app 内 AppUpdate.parseTagVersionCode 一致(minor 权重 1e5)
+              return int(major) * 1000000 + int(minor) * 100000 + int(patch) * 1000 + label_order * 100 + int(index or 0)
 
           current_tag = '${{ github.ref_name }}'
           current_vc = parse_version_code(current_tag)

@@ -14,13 +14,46 @@ plugins {
 }
 apply from: 'download.gradle'
 
-static def releaseTime() {
-    return new Date().format("yy.MMddHH", TimeZone.getTimeZone("GMT+8"))
-}
-
 def name = "legado"
-def version = "3." + releaseTime()
 def gitCommits = Integer.parseInt('git rev-list HEAD --count'.execute().text.trim())
+
+/**
+ * 版本号来自 Git tag(CI 在 tag 构建时传 -PreaderMtVersionName=${{ github.ref_name }};
+ * 非 tag 构建传 -PreaderMtBuildNumber=${{ github.run_number }})。
+ * versionCode 算法必须与 app 内 AppUpdate.parseTagVersionCode 完全一致:
+ *   major*1_000_000 + minor*100_000 + patch*1_000 + labelOrder*100 + index
+ * (minor 权重 1e5 > patch 最大 99*1e3,避免 minor 升级反而 versionCode 变小)
+ */
+def appVersionName
+def appVersionCode
+def releaseTag = project.findProperty("readerMtVersionName")?.toString()?.trim()
+def buildNumber = project.findProperty("readerMtBuildNumber")?.toString()?.toInteger() ?: gitCommits
+if (releaseTag) {
+    def cleaned = releaseTag.replaceFirst("^[vV]", "")
+    def matcher = cleaned =~ /^(\d+)\.(\d+)\.(\d+)(?:-([a-zA-Z]+)\.(\d+))?$/
+    if (matcher.matches()) {
+        def major = matcher.group(1).toInteger()
+        def minor = matcher.group(2).toInteger()
+        def patch = matcher.group(3).toInteger()
+        def label = matcher.group(4)
+        def index = matcher.group(5)?.toInteger() ?: 0
+        def labelOrder = label == null ? 0 :
+                (label.toLowerCase() == 'alpha' ? 1 :
+                        (label.toLowerCase() == 'beta' ? 2 :
+                                (label.toLowerCase() == 'rc' ? 3 : 0)))
+        appVersionName = cleaned
+        appVersionCode = major * 1000000 + minor * 100000 + patch * 1000 + labelOrder * 100 + index
+    } else {
+        appVersionName = cleaned
+        appVersionCode = 10000 + gitCommits
+    }
+} else {
+    // 开发版:versionName dev.<构建号>,versionCode 1_000_000 + buildNumber
+    // (与 release 包名不同,独立升级链;每次构建号递增可覆盖安装)
+    appVersionName = "dev.${buildNumber}"
+    appVersionCode = 1000000 + buildNumber
+}
+def version = appVersionName
 
 android {
     compileSdk = compile_sdk_version
@@ -44,7 +77,7 @@ android {
         applicationId "io.legado.app"
         minSdk 26
         targetSdk 36
-        versionCode 10000 + gitCommits
+        versionCode appVersionCode
         versionName version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         project.ext.set("archivesBaseName", name + "_" + version)

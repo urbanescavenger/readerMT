@@ -57,6 +57,15 @@
     <string name="bookshelf_empty">书架还空着，先去搜索书籍或从发现里添加吧！</string>
     <string name="action_search">搜索</string>
     <string name="action_download">下载</string>
+    <string name="action_install">安装</string>
+    <string name="update_downloading">正在下载… %1$d%%</string>
+    <string name="update_download_failed">下载失败：%1$s</string>
+    <string name="update_install_unknown_sources">请允许安装未知应用后重试</string>
+    <string name="update_install_failed">安装失败：%1$s</string>
+    <string name="upload_log">上传日志</string>
+    <string name="upload_log_summary">打包应用日志与崩溃日志并上传到 WebDAV 备份目录的 logs/ 子目录</string>
+    <string name="upload_log_success">日志已上传：%1$s</string>
+    <string name="upload_log_failed">日志上传失败：%1$s</string>
     <string name="layout_list">列表</string>
     <string name="layout_grid2">网格二列</string>
     <string name="layout_grid3">网格三列</string>
