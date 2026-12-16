@@ -26,6 +26,20 @@ import java.io.StringReader
 import java.lang.ref.WeakReference
 import kotlin.coroutines.CoroutineContext
 
+/** 私有 ContextFactory(ES6 + 解释器模式)。不注册为 JVM 全局,见 [DirectRhinoEngine] 注释。 */
+private class DirectContextFactory : ContextFactory() {
+    override fun makeContext(): Context {
+        val cx = super.makeContext()
+        cx.languageVersion = Context.VERSION_ES6
+        cx.setInterpretedMode(true)
+        // 加固(ClassShutter/WrapFactory)与 instructionObserverThreshold/maxInterpreterStackDepth
+        // deferred —— 书源 JS parity 不依赖;服务器对不可信源前需补回。
+        return cx
+    }
+}
+
+private val directContextFactory = DirectContextFactory()
+
 /**
  * 引擎自带 [RhinoEngine] 实现:直连 `org.mozilla.javascript`(rhino),纯 JVM,无 Android。
  *
@@ -35,11 +49,13 @@ import kotlin.coroutines.CoroutineContext
  * app 侧 `io.legado.app.model.SharedJsScope`(共享作用域),parity 验留 §5c。
  *
  * **设计要点**(勘探自 `:modules:rhino` 与 app `SharedJsScope.kt`):
- * - **ContextFactory**:[EngineContextFactory] 设 `VERSION_ES6` + `setInterpretedMode(true)`
- *   (解释器模式,避免 JVM 字节码生成/类加载器问题)。镜像 app:`ContextFactory.initGlobal(factory)`
- *   + `Context.enter()`/`Context.exit()`(此 rhino 版本无 `Context.enter(ContextFactory)` 重载)。
- *   `initGlobal` 是 JVM 全局 —— 引擎独立 JVM(test/server)下无冲突;app 共存场景(Phase 1c)
- *  届时 app 弃用 rhino-android,亦无冲突。`runCatching` 兜底:全局已被设则沿用(不致命)。
+ * - **ContextFactory**:[DirectContextFactory] 设 `VERSION_ES6` + `setInterpretedMode(true)`
+ *   (解释器模式,避免 JVM 字节码生成/类加载器问题)。**不调用 `ContextFactory.initGlobal`**:
+ *   该方法是 JVM 全局且只允许设置一次,app 侧旧 `com.script.rhino.RhinoScriptEngine` 初始化时
+ *   也会 `initGlobal`,两者谁后初始化谁抛 `IllegalStateException`(Phase 1c 后 app 启动即
+ *   出现 `ExceptionInInitializerError`)。这里改为每个入口显式 `directContextFactory.enterContext()`
+ *   + `Context.exit()`(rhino 1.8.1 提供 `ContextFactory.enterContext()`),完全绕开全局状态,
+ *   两个引擎各自独立、互不干扰。
  * - **不**设 ClassShutter/WrapFactory(加固,deferred;书源 JS parity 不依赖)。
  * - **共享作用域**:`getOrCreateSharedScope(srcKey, initJs)` 按 srcKey 缓存一个 `NativeObject`
  *   scope(`prototype = cx.initStandardObjects()`),把 `initJs`(裸 JS 源)`eval` 注入后
@@ -55,28 +71,9 @@ import kotlin.coroutines.CoroutineContext
  */
 object DirectRhinoEngine : RhinoEngine {
 
-    /** 私有 ContextFactory(ES6 + 解释器模式)。 */
-    private class EngineContextFactory : ContextFactory() {
-        override fun makeContext(): Context {
-            val cx = super.makeContext()
-            cx.languageVersion = Context.VERSION_ES6
-            cx.setInterpretedMode(true)
-            // 加固(ClassShutter/WrapFactory)与 instructionObserverThreshold/maxInterpreterStackDepth
-            // deferred —— 书源 JS parity 不依赖;服务器对不可信源前需补回。
-            return cx
-        }
-    }
-
-    private val factory = EngineContextFactory()
-
-    init {
-        // 镜像 app RhinoScriptEngine:initGlobal 设全局 factory。已设则沿用(runCatching 兜底)。
-        runCatching { ContextFactory.initGlobal(factory) }
-    }
-
     /** 共享 standardGlobal(懒建,供 DirectScriptBindings 默认原型)。 */
     private val standardGlobal: Scriptable by lazy {
-        val cx = Context.enter()
+        val cx = directContextFactory.enterContext()
         try {
             cx.initStandardObjects()
         } finally {
@@ -95,7 +92,7 @@ object DirectRhinoEngine : RhinoEngine {
     override fun newBindings(): ScriptBindings = DirectScriptBindings()
 
     override fun getRuntimeScope(bindings: ScriptBindings): Any {
-        val cx = Context.enter()
+        val cx = directContextFactory.enterContext()
         try {
             bindings.prototypeScope = cx.initStandardObjects()
             return bindings
@@ -108,7 +105,7 @@ object DirectRhinoEngine : RhinoEngine {
         eval(js, getRuntimeScope(bindings))
 
     override fun eval(js: String, scope: Any): Any? {
-        val cx = Context.enter()
+        val cx = directContextFactory.enterContext()
         try {
             val r = cx.evaluateReader(scope as Scriptable, StringReader(js), "<eval>", 1, null)
             return unwrap(r)
@@ -127,7 +124,7 @@ object DirectRhinoEngine : RhinoEngine {
     }
 
     override fun compile(js: String): CompiledScript {
-        val cx = Context.enter()
+        val cx = directContextFactory.enterContext()
         try {
             val scr = cx.compileReader(StringReader(js), "<compile>", 1, null)
             return DirectCompiledScript(scr)
@@ -142,7 +139,7 @@ object DirectRhinoEngine : RhinoEngine {
         if (initJs.isNullOrBlank()) return null
         scopeMap[srcKey]?.get()?.let { return it }
         val scope = DirectScriptBindings()
-        val cx = Context.enter()
+        val cx = directContextFactory.enterContext()
         try {
             scope.prototypeScope = cx.initStandardObjects()
             if (initJs.isJsonObject()) {
@@ -238,7 +235,7 @@ object DirectRhinoEngine : RhinoEngine {
         }
 
         override operator fun set(key: String, value: Any?) {
-            val cx = Context.enter()
+            val cx = directContextFactory.enterContext()
             try {
                 put(key, this, Context.javaToJS(value, this))
             } finally {
@@ -260,7 +257,7 @@ object DirectRhinoEngine : RhinoEngine {
             eval(getRuntimeScope(bindings))
 
         override fun eval(scope: Any): Any? {
-            val cx = Context.enter()
+            val cx = directContextFactory.enterContext()
             try {
                 return unwrap(script.exec(cx, scope as Scriptable))
             } finally {
