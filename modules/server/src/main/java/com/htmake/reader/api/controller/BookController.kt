@@ -1833,9 +1833,12 @@ class BookController(coroutineContext: CoroutineContext): BaseController(corouti
         if (bookList.size > 0) {
             for (i in 0 until bookList.size) {
                 var book = bookList.get(i)
+                // ACache 自身按 key 落盘到 storage/cache/bookInfoCache/<hash>,无需再整对象
+                // saveStorage:那会拿 Gson 反射序列化 ACache(内含 java.io.File),Gson 2.13.2 +
+                // Java 17 强封装下直接抛 JsonIOException("Failed making field 'java.io.File#path'
+                // accessible"),导致搜索出的书点进去 getChapterList 失败。
                 bookInfoCache.put(book.bookUrl, jsonEncode(JsonObject.mapFrom(book).map))
             }
-            saveStorage("cache", "bookInfoCache", value = bookInfoCache)
         }
         return bookList
     }
