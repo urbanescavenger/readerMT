@@ -168,7 +168,7 @@ class UserController(coroutineContext: CoroutineContext): BaseController(corouti
         context.session().destroy()
 
         // 清除自动登录token
-        var accessToken = context.queryParam("accessToken").firstOrNull() ?: ""
+        var accessToken = getAccessToken(context)
         if (accessToken.isNotEmpty()) {
             var tmp = accessToken.split(":", limit=2)
             if (tmp.size >= 2) {

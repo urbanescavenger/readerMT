@@ -113,6 +113,23 @@ open class BaseController(override val coroutineContext: CoroutineContext): Coro
         return loginData
     }
 
+    /**
+     * 取 accessToken:优先请求头(`accessToken: <user>:<token>` 或
+     * `Authorization: Bearer <user>:<token>`),兼容旧客户端的 `?accessToken=` 查询参数。
+     * 头部传递可避免 token 出现在 URL/访问日志/代理日志里。
+     */
+    fun getAccessToken(context: RoutingContext): String {
+        val headerToken = context.request().getHeader("accessToken")?.trim()
+        if (!headerToken.isNullOrEmpty()) {
+            return headerToken
+        }
+        val authorization = context.request().getHeader("Authorization")?.trim()
+        if (!authorization.isNullOrEmpty() && authorization.startsWith("Bearer ", true)) {
+            return authorization.substring(7).trim()
+        }
+        return context.queryParam("accessToken").firstOrNull() ?: ""
+    }
+
     suspend fun checkAuth(context: RoutingContext): Boolean {
         if (!appConfig.secure) {
             return true
@@ -125,7 +142,7 @@ open class BaseController(override val coroutineContext: CoroutineContext): Coro
             return true
         }
         // 自动登录
-        var accessToken = context.queryParam("accessToken").firstOrNull() ?: ""
+        var accessToken = getAccessToken(context)
         if (accessToken.isNotEmpty()) {
             var userMap = mutableMapOf<String, Map<String, Any>>()
             var userMapJson: JsonObject? = asJsonObject(getStorage("data", "users"))

@@ -6,8 +6,6 @@ import io.vertx.ext.web.Router
 import io.vertx.ext.web.RoutingContext
 import io.vertx.ext.web.handler.BodyHandler
 import io.vertx.ext.web.handler.CorsHandler
-import io.vertx.ext.web.handler.LoggerFormat
-import io.vertx.ext.web.handler.LoggerHandler
 import io.vertx.ext.web.handler.SessionHandler
 import io.vertx.ext.web.sstore.LocalSessionStore
 import io.vertx.kotlin.coroutines.CoroutineVerticle
@@ -17,6 +15,7 @@ import mu.KotlinLogging
 import com.htmake.reader.api.ReturnData
 import com.htmake.reader.utils.error
 import com.htmake.reader.utils.gson
+import com.htmake.reader.utils.maskSensitive
 import com.htmake.reader.utils.success
 import java.net.URLDecoder
 
@@ -63,7 +62,7 @@ abstract class RestVerticle : CoroutineVerticle() {
                     res.putHeader("Access-Control-Allow-Origin", origin)
                     res.putHeader("Access-Control-Allow-Credentials", "true")
                     res.putHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE")
-                    res.putHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-Modified-Since, If-None-Match, If-Unmodified-Since, X-Requested-With")
+                    res.putHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, accessToken, If-Match, If-Modified-Since, If-None-Match, If-Unmodified-Since, X-Requested-With")
                 }
             }
             val origin = it.request().getHeader("Origin")
@@ -82,14 +81,33 @@ abstract class RestVerticle : CoroutineVerticle() {
         // 书籍/备份动辄几十 MB,这里放宽到 500MB;仍保留有限上限,避免超大 JSON 撑爆堆。
         router.route().handler(BodyHandler.create().setBodyLimit(MAX_REQUEST_BODY_SIZE))
 
-        router.route().handler(LoggerHandler.create(LoggerFormat.DEFAULT));
+        // 自定义访问日志(替代 LoggerHandler):统一对 URL/query 里的 accessToken 脱敏,
+        // 避免明文凭证进日志。
+        router.route().handler { ctx ->
+            val start = System.currentTimeMillis()
+            val method = ctx.request().method().name()
+            val uri = maskSensitive(ctx.request().absoluteURI())
+            val remote = ctx.request().remoteAddress()?.host() ?: "-"
+            ctx.addHeadersEndHandler {
+                logger.info(
+                    "{} - \"{} {}\" {} {}ms",
+                    remote, method, uri, ctx.response().statusCode(),
+                    System.currentTimeMillis() - start
+                )
+            }
+            ctx.next()
+        }
         router.route("/reader3/*").handler {
             // Vert.x 4 移除 rawMethod(),改 method().name()(返回大写方法名)
-            logger.info("{} {}", it.request().method().name(), URLDecoder.decode(it.request().absoluteURI(), "UTF-8"))
+            logger.info(
+                "{} {}",
+                it.request().method().name(),
+                maskSensitive(URLDecoder.decode(it.request().absoluteURI(), "UTF-8"))
+            )
             // GET/POST 无 body 时 bodyAsString 为 null,判空再取长度(否则 .length NPE)
             val body = it.bodyAsString
             if (!it.request().method().name().equals("PUT") && (it.fileUploads() == null || it.fileUploads().isEmpty()) && !body.isNullOrEmpty() && body.length < 1000) {
-                logger.info("Request body: {}", body)
+                logger.info("Request body: {}", maskSensitive(body))
             }
             it.next()
         }
@@ -112,7 +130,7 @@ abstract class RestVerticle : CoroutineVerticle() {
                 // ctx.failure() 为 null。原先直接 ctx.error(ctx.failure()) 会在 Kotlin 非空
                 // 参数检查处抛 NPE("Unhandled exception in router"),把真实状态码盖成 500。
                 val status = ctx.statusCode()
-                logger.warn("request failed: status {}, uri: {}", status, ctx.request().absoluteURI())
+                logger.warn("request failed: status {}, uri: {}", status, maskSensitive(ctx.request().absoluteURI()))
                 if (!ctx.response().ended()) {
                     val errorMsg = if (status == 413) {
                         "请求体超过服务端上限(${MAX_REQUEST_BODY_SIZE / 1024 / 1024}MB)"
