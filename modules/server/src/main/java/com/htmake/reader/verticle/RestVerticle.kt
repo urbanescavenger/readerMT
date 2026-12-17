@@ -91,7 +91,7 @@ abstract class RestVerticle : CoroutineVerticle() {
             ctx.addHeadersEndHandler {
                 logger.info(
                     "{} - \"{} {}\" {} {}ms",
-                    remote, method, uri, ctx.response().statusCode(),
+                    remote, method, uri, ctx.response().statusCode,
                     System.currentTimeMillis() - start
                 )
             }
